@@ -10,8 +10,6 @@ public partial class OptionsAdvancedUserControl : OptionsUserControl
     public OptionsAdvancedUserControl()
     {
         InitializeComponent();
-
-        DownloadersComboBox.PopulateFromEnum<Downloader>();
     }
 
     public override void Initialize(Window owner, ClientLauncher clientLauncher)
@@ -21,7 +19,6 @@ public partial class OptionsAdvancedUserControl : OptionsUserControl
         LaunchConfig config = _clientLauncher.LaunchConfig;
 
         Force32BitCheckBox.IsChecked = config.Force32Bit;
-        DownloadersComboBox.SetSelectedEnumValue(config.Downloader);
 
         NoSoundCheckBox.IsChecked = config.NoSound;
         NoAccountCheckBox.IsChecked = config.NoAccount;
@@ -39,7 +36,6 @@ public partial class OptionsAdvancedUserControl : OptionsUserControl
         LaunchConfig config = _clientLauncher.LaunchConfig;
 
         config.Force32Bit = Force32BitCheckBox.IsChecked == true;
-        config.Downloader = DownloadersComboBox.GetSelectedEnumValue<Downloader>();
 
         config.NoSound = NoSoundCheckBox.IsChecked == true;
         config.NoAccount = NoAccountCheckBox.IsChecked == true;

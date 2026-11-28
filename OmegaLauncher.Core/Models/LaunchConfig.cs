@@ -116,40 +116,16 @@ namespace OmegaLauncher.Core.Models
         {
             List<string> argumentList = new();
 
+            // This server only works with Robocopy: Steam and Solid State/BitRaider stall before the client ever contacts the server.
+            // The Downloader property is kept so old config files still load, but its saved value is ignored here.
             if (flags.HasFlag(ClientFlags.BitRaider))
             {
-                // Treat Solid State as BitRaider for older versions of the game. Also do not use -robocopy, since it didn't exist back then.
-                switch (Downloader)
-                {
-                    case Downloader.Robocopy:
-                        argumentList.AddRange(["-nobitraider", "-nosteam"]);
-                        break;
-
-                    case Downloader.BitRaiderOrSolidState:
-                        argumentList.AddRange(["-bitraider", "-nosteam"]);
-                        break;
-
-                    case Downloader.Steam:
-                        argumentList.AddRange(["-steam", "-nobitraider"]);
-                        break;
-                }
+                // Older versions of the game do not have -robocopy.
+                argumentList.AddRange(["-nobitraider", "-nosteam"]);
             }
             else
             {
-                switch (Downloader)
-                {
-                    case Downloader.Robocopy:
-                        argumentList.AddRange(["-robocopy", "-nosolidstate", "-nosteam"]);
-                        break;
-
-                    case Downloader.BitRaiderOrSolidState:
-                        argumentList.AddRange(["-solidstate", "-nosteam"]);
-                        break;
-
-                    case Downloader.Steam:
-                        argumentList.AddRange(["-steam", "-nosolidstate"]);
-                        break;
-                }
+                argumentList.AddRange(["-robocopy", "-nosolidstate", "-nosteam"]);
             }
 
             if (serverInfo != null) argumentList.Add($"-siteconfigurl={serverInfo.SiteConfigUrl}");

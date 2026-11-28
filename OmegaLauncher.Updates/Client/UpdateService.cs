@@ -107,6 +107,12 @@ namespace OmegaLauncher.Updates.Client
                 {
                     // Too slow: skip the advice rather than hold the player up.
                 }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // Anything else (seen on one player's PC: a TypeInitializationException from BaseCheck) must not block updates either:
+                    // the check is advice only. Keep the full error so the player can send it.
+                    WriteErrorReport(folders, "stock file check", ex);
+                }
             }
 
             WriteBaseCheckReport(folders, baseCheck);
@@ -119,6 +125,24 @@ namespace OmegaLauncher.Updates.Client
                 BaseCheck = baseCheck,
                 LauncherTooOld = manifest.MinLauncherVersion > launcherVersion
             };
+        }
+
+        /// <summary>
+        /// Appends the FULL exception (type, message, inner exceptions, stack) to .mho/launcher-errors.txt, so a player can send it; the UI only shows
+        /// the outer message, which for a TypeInitializationException hides the real cause. Never throws.
+        /// </summary>
+        public static void WriteErrorReport(MhoFolders folders, string context, Exception ex)
+        {
+            try
+            {
+                Directory.CreateDirectory(folders.Mho);
+                File.AppendAllText(Path.Combine(folders.Mho, "launcher-errors.txt"),
+                    $"==== {DateTime.Now:yyyy-MM-dd HH:mm:ss} {context} (launcher {typeof(UpdateService).Assembly.GetName().Version}, {Environment.OSVersion})\r\n{ex}\r\n\r\n");
+            }
+            catch
+            {
+                // The report is a convenience only.
+            }
         }
 
         /// <summary>Saves the full list of flagged stock files to .mho/stock-file-check.txt (and removes an old report once the files are fine), so a player can send it.</summary>

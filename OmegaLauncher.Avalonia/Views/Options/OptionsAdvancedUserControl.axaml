@@ -7,11 +7,8 @@
 
     <StackPanel>
         <HeaderedContentControl Header="Modes">
-            <Grid ColumnDefinitions="auto *" RowDefinitions="auto auto *">
+            <Grid ColumnDefinitions="auto *" RowDefinitions="auto">
                 <CheckBox Grid.Column="0" Grid.Row="0" Grid.ColumnSpan="2" Content="Force 32-bit" x:Name="Force32BitCheckBox" />
-
-                <Label Grid.Column="0" Grid.Row="1" Content="Downloader" />
-                <ComboBox Grid.Column="1" Grid.Row="1" x:Name="DownloadersComboBox" />
             </Grid>
         </HeaderedContentControl>
 

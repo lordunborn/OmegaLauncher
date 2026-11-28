@@ -297,7 +297,7 @@ namespace OmegaLauncher.Avalonia.Views
             catch (Exception ex)
             {
                 // Could not tell whether the client is current (offline, host down, bad signature). The server decides whether this client may play.
-                UpdateStatusTextBlock.Text = ex is UpdateException ? ex.Message : "Could not check for updates: " + ex.Message;
+                UpdateStatusTextBlock.Text = ex is UpdateException ? ex.Message : "Could not check for updates: " + _updateManager.ReportError("update check", ex);
                 SetFilesState(ReadyState.Warning, "Could not check for updates");
                 SetPlayMode(PlayMode.Play);
             }
@@ -384,7 +384,7 @@ namespace OmegaLauncher.Avalonia.Views
             }
             catch (Exception ex)
             {
-                UpdateStatusTextBlock.Text = ex is UpdateException ? ex.Message : "The update failed: " + ex.Message;
+                UpdateStatusTextBlock.Text = ex is UpdateException ? ex.Message : "The update failed: " + _updateManager.ReportError("update", ex);
                 SetFilesState(ReadyState.Problem, "Update failed");
                 SetPlayMode(PlayMode.Update);
                 launchAfter = false;

@@ -90,7 +90,7 @@ namespace OmegaLauncher.Avalonia.Views
             }
             catch (Exception ex)
             {
-                StatusTextBlock.Text = "Something went wrong: " + ex.Message;
+                StatusTextBlock.Text = "Something went wrong: " + (_updateManager != null ? _updateManager.ReportError("updates window", ex) : UpdateManager.DescribeError(ex));
             }
             finally
             {

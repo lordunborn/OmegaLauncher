@@ -22,6 +22,22 @@ namespace OmegaLauncher.Core.Updates
 
         private HttpContentSource Source => _source ??= new(_deployment.UpdateBaseUrl);
 
+        /// <summary>
+        /// Saves the full error to &lt;game folder&gt;/.mho/launcher-errors.txt and returns a one-line message that also names the root cause
+        /// (a TypeInitializationException's own message says nothing useful).
+        /// </summary>
+        public string ReportError(string context, Exception ex)
+        {
+            UpdateService.WriteErrorReport(new MhoFolders(ClientRoot), context, ex);
+            return DescribeError(ex);
+        }
+
+        public static string DescribeError(Exception ex)
+        {
+            Exception root = ex.GetBaseException();
+            return ReferenceEquals(root, ex) ? ex.Message : $"{ex.Message} ({root.GetType().Name}: {root.Message}) Details: .mho\\launcher-errors.txt";
+        }
+
         /// <summary>Compares the client folder with what the server publishes. With <paramref name="full"/> every managed file is hashed again.</summary>
         public async Task<UpdateCheckResult> CheckAsync(bool full = false, IProgress<PlanProgress> progress = null, CancellationToken cancellationToken = default)
         {
