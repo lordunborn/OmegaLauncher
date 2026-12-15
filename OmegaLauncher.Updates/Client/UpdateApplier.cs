@@ -10,6 +10,17 @@ namespace OmegaLauncher.Updates.Client
         public UpdateException(string message, Exception inner = null) : base(message, inner) { }
     }
 
+    /// <summary>A chunk the rebuild needs is neither readable from the old file nor in the download cache (cache entry removed, e.g. by antivirus or a second launcher, or the old file was locked).</summary>
+    internal sealed class ChunkUnavailableException : UpdateException
+    {
+        public ChunkRef Chunk { get; }
+
+        public ChunkUnavailableException(ChunkRef chunk, string message) : base(message)
+        {
+            Chunk = chunk;
+        }
+    }
+
     public sealed class InsufficientSpaceException : UpdateException
     {
         public long RequiredBytes { get; }
@@ -86,7 +97,7 @@ namespace OmegaLauncher.Updates.Client
                     Report(file.Manifest.Path);
                 }, cancellationToken);
 
-                string partPath = Assemble(file, folders, cancellationToken);
+                string partPath = await AssembleWithRepairAsync(file, source, folders, cancellationToken);
                 SwapIn(file, partPath, folders, state);
                 LauncherStateStore.Save(folders, state);
 
@@ -193,6 +204,31 @@ namespace OmegaLauncher.Updates.Client
             throw new UpdateException($"Chunk {chunk.Sha256[..12]} failed its integrity check {attempts} times. The download was corrupted; nothing was changed.");
         }
 
+        /// <summary>
+        /// Assembles a file; if a chunk turns out to be unavailable (cache entry gone, old file unreadable), fetches that chunk again and retries instead of failing the whole update.
+        /// </summary>
+        private static async Task<string> AssembleWithRepairAsync(PlannedFile file, IContentSource source, MhoFolders folders, CancellationToken cancellationToken)
+        {
+            const int maxRepairs = 8;
+
+            for (int repairs = 0; ; repairs++)
+            {
+                try
+                {
+                    return Assemble(file, folders, cancellationToken);
+                }
+                catch (ChunkUnavailableException ex) when (repairs < maxRepairs)
+                {
+                    byte[] data = await FetchVerifiedChunkAsync(source, ex.Chunk, cancellationToken);
+                    string cached = folders.CachedChunkPath(ex.Chunk.Sha256);
+                    Directory.CreateDirectory(Path.GetDirectoryName(cached));   // the cache folder itself may have been removed (antivirus)
+                    string temp = cached + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    await File.WriteAllBytesAsync(temp, data, cancellationToken);
+                    File.Move(temp, cached, true);
+                }
+            }
+        }
+
         /// <summary>Builds the new file as a .part file from reusable local chunks and the downloaded cache, and checks its hash.</summary>
         private static string Assemble(PlannedFile file, MhoFolders folders, CancellationToken cancellationToken)
         {
@@ -222,11 +258,27 @@ namespace OmegaLauncher.Updates.Client
                     {
                         string cached = folders.CachedChunkPath(chunk.Sha256);
                         if (File.Exists(cached) == false)
-                            throw new UpdateException($"Chunk {chunk.Sha256[..12]} is missing from the download cache.");
+                            throw new ChunkUnavailableException(chunk, $"Chunk {chunk.Sha256[..12]} is missing from the download cache.");
 
-                        using FileStream cs = File.OpenRead(cached);
-                        if (cs.Read(buffer, 0, length) != length)
-                            throw new UpdateException($"Cached chunk {chunk.Sha256[..12]} is damaged.");
+                        bool complete;
+                        try
+                        {
+                            using FileStream cs = File.OpenRead(cached);
+                            complete = cs.Length == length && ReadFully(cs, buffer, length);
+                        }
+                        catch (IOException)
+                        {
+                            // vanished or locked between the check and the read
+                            throw new ChunkUnavailableException(chunk, $"Cached chunk {chunk.Sha256[..12]} could not be read.");
+                        }
+
+                        // A cached chunk with the right length but wrong bytes would otherwise fail every update at the final file hash
+                        // (the download step skips cached files of the right length), so check it here and let the repair fetch it again.
+                        if (complete == false || Convert.ToHexString(SHA256.HashData(buffer.AsSpan(0, length))).ToLowerInvariant() != chunk.Sha256)
+                        {
+                            TryDelete(cached);   // the stream is closed by now, so the delete can succeed
+                            throw new ChunkUnavailableException(chunk, $"Cached chunk {chunk.Sha256[..12]} is damaged.");
+                        }
                     }
 
                     part.Write(buffer, 0, length);
@@ -250,6 +302,19 @@ namespace OmegaLauncher.Updates.Client
             }
 
             return partPath;
+        }
+
+        private static bool ReadFully(Stream stream, byte[] buffer, int length)
+        {
+            int read = 0;
+            while (read < length)
+            {
+                int n = stream.Read(buffer, read, length - read);
+                if (n == 0) return false;
+                read += n;
+            }
+
+            return true;
         }
 
         private static bool TryReadLocalChunk(FileStream old, PlannedFile file, ChunkRef chunk, byte[] buffer)

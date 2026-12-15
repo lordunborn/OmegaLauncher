@@ -121,6 +121,25 @@ namespace OmegaLauncher.Updates.Tests
         }
 
         [Fact]
+        public async Task ADamagedCachedChunkOfTheRightSizeIsFetchedAgain()
+        {
+            Publish();
+            UpdateCheckResult check = await UpdateService.CheckAsync(Host, _publicKey, _player);
+
+            // Left over from an interrupted run, then damaged (antivirus, disk): right length, wrong bytes. The download step skips it because of
+            // its length, so before the repair every update failed at the final file hash.
+            ChunkRef chunk = check.Plan.FilesToUpdate.SelectMany(f => f.MissingChunks).First();
+            MhoFolders folders = new(_player);
+            Directory.CreateDirectory(folders.ChunkCacheDirectory);
+            File.WriteAllBytes(folders.CachedChunkPath(chunk.Sha256), ChunkingTests.RandomBytes(chunk.Size, 909));
+
+            ApplyResult result = await UpdateService.ApplyAsync(check, Host, _player);
+            Assert.Equal(3, result.FilesUpdated);
+            foreach (string path in new[] { Sip, Tfc, NewUpk })
+                Assert.Equal(Hash(_edited, path), Hash(_player, path));
+        }
+
+        [Fact]
         public async Task ARepeatedCheckTrustsThePreviousHashes()
         {
             Publish();
