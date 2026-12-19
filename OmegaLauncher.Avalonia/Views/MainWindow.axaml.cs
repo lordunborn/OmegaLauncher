@@ -237,7 +237,11 @@ namespace OmegaLauncher.Avalonia.Views
             {
                 using HttpContentSource download = new(deployment.UpdateBaseUrl, 2, TimeSpan.FromMinutes(10));
                 await LauncherUpdater.DownloadAsync(download, info, SelfUpdate.DownloadPath);
-                await Task.Run(() => SelfUpdate.Install(SelfUpdate.CurrentExecutablePath, SelfUpdate.DownloadPath));
+                await Task.Run(() =>
+                {
+                    SelfUpdate.PrepareForSwap();
+                    SelfUpdate.Install(SelfUpdate.CurrentExecutablePath, SelfUpdate.DownloadPath);
+                });
 
                 SelfUpdate.Restart();
                 Close();
@@ -245,6 +249,14 @@ namespace OmegaLauncher.Avalonia.Views
             }
             catch (Exception ex)
             {
+                if (SelfUpdate.ReplacedThisSession)
+                {
+                    // the new launcher is in place but did not start: this window can't play any more (see SelfUpdate.ReplacedThisSession)
+                    UpdateStatusTextBlock.Text = $"Omega Launcher {info.Version} is installed. Close the launcher and start it again.";
+                    await MessageBoxWindow.Show(this, $"Omega Launcher {info.Version} is installed, but it could not restart itself. Close the launcher and start it again.", "Launcher update");
+                    return true;
+                }
+
                 await MessageBoxWindow.Show(this, "The launcher could not be updated: " + ex.Message, "Launcher update");
                 SetControlsEnabled(true);
                 return false;

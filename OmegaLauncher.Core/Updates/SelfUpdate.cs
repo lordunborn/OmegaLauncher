@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Reflection;
 
@@ -12,6 +13,41 @@ namespace OmegaLauncher.Core.Updates
         public const string ProgramName = "OmegaLauncher";
 
         public static string CurrentExecutablePath => Environment.ProcessPath;
+
+        /// <summary>
+        /// True once this running launcher has put a new program in its own place. The launcher is one file that holds .NET too, and .NET
+        /// reads each part from that file the first time it is needed. After the swap that file is the new launcher, so this process can't
+        /// load anything it hasn't used yet (on Linux the first game launch needs System.IO.Pipes: "Could not load file or assembly"). It
+        /// must be restarted; nothing else is safe.
+        /// </summary>
+        public static bool ReplacedThisSession { get; private set; }
+
+        /// <summary>
+        /// Call before <see cref="Install"/>: loads what <see cref="Restart"/> needs while the launcher's own file is still the running one.
+        /// On Linux it starts a harmless process (/bin/true) through the same code the restart and the game launch use; starting a process
+        /// is what needs parts that nothing else in the launcher has used by then.
+        /// </summary>
+        public static void PrepareForSwap()
+        {
+            _ = typeof(System.IO.Pipes.AnonymousPipeClientStream).Assembly;
+            _ = typeof(Win32Exception).Assembly;
+
+            if (OperatingSystem.IsWindows())
+                return;
+
+            try
+            {
+                ProcessStartInfo startInfo = new("/bin/true") { UseShellExecute = false, WorkingDirectory = Environment.CurrentDirectory };
+                startInfo.ArgumentList.Add("warm-up");
+                startInfo.Environment["OMEGA_LAUNCHER_WARMUP"] = "1";
+                using Process process = Process.Start(startInfo);
+                process?.WaitForExit(5000);
+            }
+            catch (Exception ex) when (ex is Win32Exception or IOException or InvalidOperationException)
+            {
+                // No /bin/true: the parts loaded above are the ones a process start was missing (12-18 player report).
+            }
+        }
 
         /// <summary>False when running from source through the dotnet host or under another name, where swapping the "program" would break the SDK.</summary>
         public static bool IsSupported
@@ -73,6 +109,7 @@ namespace OmegaLauncher.Core.Updates
             try
             {
                 File.Move(newFile, currentExecutable);
+                ReplacedThisSession = true;
 
                 if (!OperatingSystem.IsWindows())
                 {
@@ -88,6 +125,7 @@ namespace OmegaLauncher.Core.Updates
                     File.Delete(currentExecutable);
 
                 File.Move(oldPath, currentExecutable);
+                ReplacedThisSession = false;
                 throw;
             }
         }
@@ -95,9 +133,11 @@ namespace OmegaLauncher.Core.Updates
         /// <summary>Starts the (new) launcher with the same command line arguments.</summary>
         public static void Restart()
         {
+            // runs after the swap: only code PrepareForSwap has already run (no LINQ or anything else that may not be loaded yet)
             ProcessStartInfo startInfo = new(CurrentExecutablePath) { UseShellExecute = false, WorkingDirectory = Environment.CurrentDirectory };
-            foreach (string argument in Environment.GetCommandLineArgs().Skip(1))
-                startInfo.ArgumentList.Add(argument);
+            string[] arguments = Environment.GetCommandLineArgs();
+            for (int i = 1; i < arguments.Length; i++)
+                startInfo.ArgumentList.Add(arguments[i]);
 
             Process.Start(startInfo);
         }

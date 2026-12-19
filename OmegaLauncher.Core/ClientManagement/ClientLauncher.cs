@@ -209,6 +209,13 @@ namespace OmegaLauncher.Core.ClientManagement
 
         public bool Launch()
         {
+            // a launcher that has put its update in place but is still running can't start anything (see SelfUpdate.ReplacedThisSession)
+            if (Updates.SelfUpdate.ReplacedThisSession)
+            {
+                LastLaunchError = "Omega Launcher has just updated itself. Close it and start it again, then press Play.";
+                return false;
+            }
+
             LaunchCommand command = BuildLaunchCommand();
             if (command == null)
                 return false;

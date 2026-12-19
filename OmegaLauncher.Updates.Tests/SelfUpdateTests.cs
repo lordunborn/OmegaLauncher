@@ -47,6 +47,24 @@ namespace OmegaLauncher.Updates.Tests
         }
 
         [Fact]
+        public void Install_MarksTheRunningLauncherAsReplaced()
+        {
+            // after the swap the running launcher can't load parts of .NET it hasn't used yet; Launch() refuses on this flag (12-18)
+            string current = Write("OmegaLauncher.exe", "old program");
+            string downloaded = Write("OmegaLauncher.exe.new", "new program");
+
+            SelfUpdate.Install(current, downloaded);
+
+            Assert.True(SelfUpdate.ReplacedThisSession);
+        }
+
+        [Fact]
+        public void PrepareForSwap_RunsWithoutThrowing()
+        {
+            SelfUpdate.PrepareForSwap();
+        }
+
+        [Fact]
         public void Install_MissingDownload_ChangesNothing()
         {
             string current = Write("OmegaLauncher.exe", "old program");
