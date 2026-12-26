@@ -136,17 +136,49 @@ namespace OmegaLauncher.Updates.Client
             // While a file is rebuilt its original is still in place, and the downloaded chunks sit in the cache: so both the rebuilt size and the download count.
             long required = (long)((plan.RebuildBytes + plan.DownloadBytes) * 1.02) + (64L << 20);
 
+            long? available = FreeSpaceOf(folders.Root);
+            // null: network or unusual mounts that DriveInfo cannot describe: skip the pre-check, writes will fail loudly if the disk is full.
+            if (available is long free && plan.FileCount > 0 && free < required)
+                throw new InsufficientSpaceException(required, free);
+        }
+
+        /// <summary>Free space on the partition that holds <paramref name="folder"/>: the mount point with the LONGEST path the folder sits under.
+        /// Path.GetPathRoot is a drive letter on Windows, but always "/" on Linux: on a Steam Deck that is the small read-only system partition
+        /// (2026-12-26: a player with 200 GB free on /home was refused with "835 MB available"). Null when it cannot be told.</summary>
+        public static long? FreeSpaceOf(string folder)
+        {
             try
             {
-                string probe = Directory.Exists(folders.Root) ? folders.Root : Path.GetPathRoot(folders.Root);
-                long available = new DriveInfo(Path.GetPathRoot(probe)).AvailableFreeSpace;
-                if (plan.FileCount > 0 && available < required)
-                    throw new InsufficientSpaceException(required, available);
+                string full = Path.GetFullPath(folder);
+                while (!Directory.Exists(full) && Path.GetDirectoryName(full) is string up && up != full) full = up;   // nearest folder that exists
+                StringComparison cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                var drives = new Dictionary<string, DriveInfo>();
+                foreach (DriveInfo drive in DriveInfo.GetDrives())
+                    try { drives[drive.RootDirectory.FullName] = drive; } catch { }
+                return PickMount(full, drives.Keys, cmp) is string root ? drives[root].AvailableFreeSpace : null;
             }
-            catch (ArgumentException)
+            catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException)
             {
-                // Network or unusual mounts that DriveInfo cannot describe: skip the pre-check, writes will fail loudly if the disk is full.
+                return null;
             }
+        }
+
+        /// <summary>The mount point holding <paramref name="path"/>: the longest root it sits under, null if none.</summary>
+        public static string PickMount(string path, IEnumerable<string> roots, StringComparison cmp)
+        {
+            string best = null;
+            foreach (string root in roots)
+                if (IsUnder(path, root, cmp) && (best == null || root.Length > best.Length)) best = root;
+            return best;
+        }
+
+        /// <summary>True when <paramref name="path"/> is <paramref name="root"/> or inside it ("/home" holds "/home/deck", not "/homework").</summary>
+        public static bool IsUnder(string path, string root, StringComparison cmp)
+        {
+            string r = root.TrimEnd('/', '\\');
+            if (r.Length == 0) return true;                       // "/" holds everything
+            if (!path.StartsWith(r, cmp)) return false;
+            return path.Length == r.Length || path[r.Length] == '/' || path[r.Length] == '\\';
         }
 
         private static async Task DownloadChunksAsync(PlannedFile file, IContentSource source, MhoFolders folders, Action<long> onBytes, CancellationToken cancellationToken)
